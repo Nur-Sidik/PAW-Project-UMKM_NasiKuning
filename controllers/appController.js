@@ -124,7 +124,7 @@ const appController = {
   renderAdmin: async (req, res) => {
     try {
       const produk = await ProdukModel.getAll();
-      const pesanan = await PesananModel.getAll();
+      const pesanan = await PesananModel.getAllOrders();
 
       const pesananMasuk = pesanan.filter(p => p.status === 'Menunggu Verifikasi').length;
       const totalOmset = pesanan
