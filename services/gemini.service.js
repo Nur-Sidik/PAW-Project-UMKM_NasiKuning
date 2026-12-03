@@ -1,6 +1,22 @@
 const ai = require('../config/gemini');
 const ProdukModel = require('../models/produkModel');
 
+// Daftar model: dicoba dari atas ke bawah sampai ada yang berhasil
+const MODEL_LIST = [
+  'gemini-3.5-flash',
+  'gemini-3.5-flash-lite',
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
+];
+
+// Berapa kali mencoba per model sebelum pindah ke model berikutnya
+const MAX_RETRY = 3;
+
+// Jeda antar percobaan
+const RETRY_DELAY_MS = 1000;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 const GeminiService = {
   generateChatReply: async (userMessage) => {
     // 1. Ambil data menu & stok terbaru dari MySQL sebagai context
@@ -31,21 +47,43 @@ ATURAN & BATASAN WAJIB (GUARDRAIL):
 5. Gunakan bahasa Indonesia yang ramah, ringkas, dan jelas.
 `;
 
-    // 3. Panggil Gemini API
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.5-flash',
-      contents: userMessage,
-      config: {
-        systemInstruction: systemInstruction,
-        temperature: 0.2, // Rendah agar jawaban konsisten dan patuh pada data database
-      }
-    });
+    // 3. Coba model satu per satu sampai ada yang berhasil
+    let lastError;
 
-    if (!response || !response.text) {
-      throw new Error('Respons dari layanan AI kosong.');
+    for (const model of MODEL_LIST) {
+      for (let percobaan = 1; percobaan <= MAX_RETRY; percobaan++) {
+        try {
+          const response = await ai.models.generateContent({
+            model,
+            contents: userMessage,
+            config: {
+              systemInstruction,
+              temperature: 0.2, // Rendah agar jawaban konsisten dan patuh pada data database
+            },
+          });
+
+          if (!response || !response.text) {
+            throw new Error('Respons dari layanan AI kosong.');
+          }
+
+          console.log(`Berhasil pakai model: ${model} (percobaan ke-${percobaan})`);
+          return response.text;
+        } catch (err) {
+          console.warn(`Model ${model} gagal (percobaan ${percobaan}/${MAX_RETRY}): ${err.message}`);
+          lastError = err;
+
+          // Tunggu sebentar sebelum coba lagi (kecuali sudah percobaan terakhir)
+          if (percobaan < MAX_RETRY) {
+            await sleep(RETRY_DELAY_MS);
+          }
+        }
+      }
+      // Sudah MAX_RETRY kali gagal -> lanjut ke model berikutnya
+      console.warn(`Model ${model} gagal (percobaan ${MAX_RETRY}/${MAX_RETRY}): ${lastError.message}`);
     }
 
-    return response.text;
+    // Kalau semua model gagal
+    throw lastError;
   }
 };
 
