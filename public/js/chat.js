@@ -36,7 +36,7 @@ function appendChatBubble(text, sender, saveToStorage = true) {
     `;
   } else {
     wrapper.className = 'flex justify-start';
-    
+
     let formattedText = escapeHtml(text);
     formattedText = formattedText.replace(/\*\*(.*?)\*\*/g, '<strong class="font-bold text-amber-950">$1</strong>');
     formattedText = formattedText.replace(/\*(.*?)\*/g, '$1');
@@ -68,13 +68,11 @@ function escapeHtml(str) {
 // Muat riwayat chat dari localStorage saat halaman pertama kali dibuka
 window.addEventListener('DOMContentLoaded', () => {
   const history = JSON.parse(localStorage.getItem('umkm_chat_history') || '[]');
-  
+
   if (history.length === 0) {
-    // Pesan sambutan default jika belum ada riwayat
     const welcomeText = "Halo! 👋 Saya asisten virtual UMKM Nasi Kuning. Ada yang bisa dibantu? Kamu bisa tanya ketersediaan stok menu, harga, atau rekomendasi paket katering sesuai budgetmu.";
     appendChatBubble(welcomeText, 'ai', true);
   } else {
-    // Render ulang semua riwayat percakapan sebelumnya
     history.forEach(item => {
       appendChatBubble(item.text, item.sender, false);
     });
@@ -101,6 +99,16 @@ async function handleAiChatSubmit(e) {
 
   if (!message) return;
 
+  // Ambil riwayat chat SEBELUM pesan baru disimpan ke localStorage (hindari duplikasi)
+  const storedHistory = JSON.parse(localStorage.getItem('umkm_chat_history') || '[]');
+  const history = storedHistory
+    .filter((item) => item && (item.sender === 'user' || item.sender === 'ai') && typeof item.text === 'string' && item.text.trim())
+    .map((item) => ({
+      role: item.sender === 'user' ? 'user' : 'model',
+      text: item.text.trim().slice(0, item.sender === 'user' ? 500 : 2000)
+    }))
+    .slice(-10);
+
   // 1. Tampilkan pesan user
   appendChatBubble(message, 'user', true);
   input.value = '';
@@ -124,7 +132,7 @@ async function handleAiChatSubmit(e) {
     const res = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message })
+      body: JSON.stringify({ message, history })
     });
 
     const result = await res.json();
@@ -133,12 +141,12 @@ async function handleAiChatSubmit(e) {
     if (res.ok && result.success && result.data && result.data.reply) {
       appendChatBubble(result.data.reply, 'ai', true);
     } else {
-      appendChatBubble(result.message || 'Gagal memproses respons dari server.', 'error');
+      appendChatBubble(result.message || 'Gagal memproses respons dari server.', 'error', false);
     }
   } catch (err) {
     document.getElementById(loadingId)?.remove();
     console.error('Fetch Error:', err);
-    appendChatBubble('Terjadi kesalahan koneksi ke server aplikasi.', 'error');
+    appendChatBubble('Terjadi kesalahan koneksi ke server aplikasi.', 'error', false);
   } finally {
     input.disabled = false;
     sendBtn.disabled = false;
