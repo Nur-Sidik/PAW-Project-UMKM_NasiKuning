@@ -17,9 +17,14 @@ const formatWaLink = (nomorWa) => {
 
 const formatJadwal = (jadwal) => {
   if (!jadwal) return '-';
-  const date = new Date(jadwal);
-  if (Number.isNaN(date.getTime())) return escapeHtml(jadwal);
+  const raw = String(jadwal).trim();
+  const candidate = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?$/.test(raw)
+    ? `${raw.replace(' ', 'T')}+07:00`
+    : raw;
+  const date = new Date(candidate);
+  if (Number.isNaN(date.getTime())) return escapeHtml(raw);
   return `${date.toLocaleString('id-ID', {
+    timeZone: 'Asia/Jakarta',
     dateStyle: 'medium',
     timeStyle: 'short'
   })} WIB`;
@@ -36,7 +41,7 @@ const telegramService = {
 
     let teks = '🍛 *STOK MENU UMKM NASI KUNING HARI INI*\n\n';
     produkList.forEach((item, index) => {
-      const statusStok = item.stok > 0 ? `✅ Tersedia (${item.stok} porsi)` : '❌ Habis';
+      const statusStok = item.stok > 0 ? `Tersedia (${item.stok} porsi)` : 'Habis';
       teks += `${index + 1}. *${item.nama_produk}*\n`;
       teks += `   Harga: ${formatRupiah(item.harga)}\n`;
       teks += `   Stok: ${statusStok}\n\n`;
@@ -54,7 +59,6 @@ const telegramService = {
 
   // Kirim notifikasi pesanan baru ke Telegram admin
   sendOrderNotification: async (order) => {
-    // Dibaca di dalam fungsi agar mudah di-stub saat unit test Vitest
     const adminChatId = process.env.TELEGRAM_ADMIN_CHAT_ID;
 
     if (!bot || !adminChatId) {
@@ -73,6 +77,7 @@ const telegramService = {
       '🔔 <b>PESANAN BARU MASUK!</b>',
       '',
       `<b>Kode:</b> <code>${escapeHtml(order.kode_pesanan)}</code>`,
+      `<b>Sumber:</b> ${escapeHtml(order.sumber || 'Website')}`,
       `<b>Pelanggan:</b> ${escapeHtml(order.nama_pelanggan)}`,
       `<b>WhatsApp:</b> ${waDisplay}`,
       `<b>Jadwal Ambil:</b> ${formatJadwal(order.jadwal_pengambilan)}`,
@@ -93,7 +98,6 @@ const telegramService = {
       });
       return true;
     } catch (error) {
-      // Jangan lempar error ke atas supaya transaksi checkout di web tetap sukses
       console.error('[Telegram Order Notif Error]:', error.message);
       return false;
     }
