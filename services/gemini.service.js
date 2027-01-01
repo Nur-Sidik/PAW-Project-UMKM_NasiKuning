@@ -2,11 +2,12 @@ const { Type } = require('@google/genai');
 const ai = require('../config/gemini');
 const ProdukModel = require('../models/produkModel');
 
-// Daftar model: dicoba dari atas ke bawah sampai ada yang berhasil
+// Daftar model aktif: dicoba dari atas ke bawah sampai ada yang berhasil
+// Catatan: gemini-2.5-flash-lite hanya bisa dipakai project dengan riwayat pemakaian Gemini 2.5
 const MODEL_LIST = [
-  'gemini-3.5-flash',
+  'gemini-3.6-flash',
   'gemini-3.5-flash-lite',
-  'gemini-2.5-flash',
+  'gemini-3.8-flash',
   'gemini-2.5-flash-lite',
 ];
 
@@ -19,10 +20,50 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const normalizeName = (str) =>
   String(str ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 
+const isQuotaError = (err) => {
+  const errMsg = String(err?.message || '');
+  return (
+    Number(err?.status) === 429 ||
+    /429|RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(errMsg)
+  );
+};
+
+const isAuthOrConfigError = (err) => {
+  const status = Number(err?.status);
+  const errMsg = String(err?.message || '');
+  return (
+    status === 401 ||
+    status === 403 ||
+    /API_KEY_INVALID|API key not valid|Could not load the default credentials|PERMISSION_DENIED/i.test(errMsg)
+  );
+};
+
+const logTokenUsage = (model, stage, response) => {
+  const usage = response?.usageMetadata;
+  if (!usage) return;
+  const input = usage.promptTokenCount ?? 0;
+  const output = usage.candidatesTokenCount ?? 0;
+  const total = usage.totalTokenCount ?? 0;
+  console.log(`[Token Usage][${model}][${stage}] input=${input}, output=${output}, total=${total}`);
+};
+
+const buildModelConfig = (model, systemInstruction, allowOrder) => {
+  const isGemini3 = model.startsWith('gemini-3');
+  return {
+    systemInstruction,
+    // Gemini 3.x menggunakan thinkingLevel; temperature kustom tidak direkomendasikan / diabaikan
+    ...(isGemini3
+      ? { thinkingConfig: { thinkingLevel: 'low' } }
+      : { temperature: 0.2 }),
+    ...(allowOrder
+      ? { tools: [{ functionDeclarations: [BUAT_PESANAN_DECLARATION] }] }
+      : {}),
+  };
+};
+
 const parseJadwalWIB = (raw) => {
   const str = String(raw ?? '').trim();
   if (!str) return null;
-  // Jika model mengirim tanpa offset timezone, asumsikan WIB (+07:00)
   const candidate = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?$/.test(str)
     ? `${str.replace(' ', 'T')}+07:00`
     : str;
@@ -71,7 +112,7 @@ const BUAT_PESANAN_DECLARATION = {
       jadwal_pengambilan: {
         type: Type.STRING,
         description:
-          'Waktu pengambilan dalam format ISO 8601 dengan offset WIB +07:00, contoh: 2026-12-18T08:00:00+07:00.',
+          'Waktu pengambilan dalam format ISO 8601 dengan offset WIB +07:00, contoh: 2026-12-25T08:00:00+07:00.',
       },
       items: {
         type: Type.ARRAY,
@@ -151,7 +192,6 @@ const executeBuatPesanan = async (args, daftarProduk, saveOrder) => {
     return { ok: false, error: 'Daftar menu yang dipesan masih kosong.' };
   }
 
-  // Petakan menu asli dari DB & gabungkan jika ada nama menu duplikat
   const produkMap = new Map(
     daftarProduk.map((p) => [normalizeName(p.nama_produk), p])
   );
@@ -175,7 +215,6 @@ const executeBuatPesanan = async (args, daftarProduk, saveOrder) => {
     aggregatedQty.set(key, (aggregatedQty.get(key) || 0) + qty);
   }
 
-  // Validasi stok & hitung ulang total harga dari database (bukan dari AI)
   const itemsResolved = [];
   let totalBayar = 0;
 
@@ -212,13 +251,12 @@ const executeBuatPesanan = async (args, daftarProduk, saveOrder) => {
     total_bayar: totalBayar,
     bukti_transfer: null,
     status: 'Menunggu Verifikasi',
+    sumber: 'Chatbot AI',
   };
 
-  // Simpan ke MySQL terlebih dulu; kalau gagal, jangan kirim notif Telegram
   if (typeof saveOrder === 'function') {
     try {
       const saved = await saveOrder(orderPayload, itemsResolved);
-      // Sinkronkan kode_pesanan asli dari PesananModel.createOrder
       if (saved?.kode_pesanan) {
         orderPayload.kode_pesanan = saved.kode_pesanan;
       }
@@ -267,6 +305,12 @@ const formatOrderFallbackReply = (result) => {
 
 const GeminiService = {
   generateChatReply: async (userMessage, options = {}) => {
+    if (!ai) {
+      const configError = new Error('GEMINI_API_KEY belum dikonfigurasi pada file .env.');
+      configError.status = 503;
+      throw configError;
+    }
+
     const { history = [], allowOrder = false, saveOrder = null } = options;
 
     // 1. Ambil data menu & stok terbaru dari MySQL sebagai context
@@ -331,26 +375,20 @@ ATURAN & BATASAN WAJIB (GUARDRAIL):
       baseContents.push({ role: 'user', parts: [{ text: String(userMessage) }] });
     }
 
-    const baseConfig = {
-      systemInstruction,
-      temperature: 0.2,
-      ...(allowOrder
-        ? { tools: [{ functionDeclarations: [BUAT_PESANAN_DECLARATION] }] }
-        : {}),
-    };
-
-    // 3. Panggilan pertama ke Gemini (dengan retry & fallback model)
+    // 3. Panggilan pertama ke Gemini (dengan fallback model & fail-fast)
     let firstResponse = null;
     let activeModel = null;
     let lastError;
 
     outerLoop: for (const model of MODEL_LIST) {
+      const modelConfig = buildModelConfig(model, systemInstruction, allowOrder);
+
       for (let percobaan = 1; percobaan <= MAX_RETRY; percobaan++) {
         try {
           const response = await ai.models.generateContent({
             model,
             contents: baseContents,
-            config: baseConfig,
+            config: modelConfig,
           });
 
           const hasToolCall =
@@ -365,10 +403,21 @@ ATURAN & BATASAN WAJIB (GUARDRAIL):
           firstResponse = response;
           activeModel = model;
           console.log(`Berhasil pakai model: ${model} (percobaan ke-${percobaan})`);
+          logTokenUsage(model, 'primary', response);
           break outerLoop;
         } catch (err) {
           console.warn(`Model ${model} gagal (percobaan ${percobaan}/${MAX_RETRY}): ${err.message}`);
           lastError = err;
+
+          // Fail-fast kalau API key invalid / tidak punya akses
+          if (isAuthOrConfigError(err)) {
+            break outerLoop;
+          }
+
+          // Kalau kena limit 429, langsung pindah ke model berikutnya tanpa jeda retry
+          if (isQuotaError(err)) {
+            break;
+          }
 
           if (percobaan < MAX_RETRY) {
             await sleep(RETRY_DELAY_MS);
@@ -413,7 +462,7 @@ ATURAN & BATASAN WAJIB (GUARDRAIL):
       });
     }
 
-    // 6. Kirim hasil tool kembali ke Gemini (candidates[0].content menjaga thoughtSignature untuk Gemini 3+)
+    // 6. Kirim hasil tool kembali ke Gemini (candidates[0].content menjaga thoughtSignature)
     const modelContent = firstResponse.candidates?.[0]?.content;
     if (modelContent) {
       try {
@@ -426,8 +475,10 @@ ATURAN & BATASAN WAJIB (GUARDRAIL):
         const finalResponse = await ai.models.generateContent({
           model: activeModel,
           contents: followUpContents,
-          config: baseConfig, // tools tetap disertakan agar model paham deklarasi tool
+          config: buildModelConfig(activeModel, systemInstruction, allowOrder),
         });
+
+        logTokenUsage(activeModel, 'follow-up', finalResponse);
 
         if (finalResponse?.text) {
           return finalResponse.text;
@@ -437,7 +488,6 @@ ATURAN & BATASAN WAJIB (GUARDRAIL):
       }
     }
 
-    // Fallback deterministik kalau panggilan kedua gagal setelah tool dijalankan
     return primaryOrderResult
       ? formatOrderFallbackReply(primaryOrderResult)
       : 'Maaf, terjadi kendala saat memproses permintaan pesanan.';
