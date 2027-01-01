@@ -1,4 +1,4 @@
-# 🍛 UMKM Nasi Kuning — Aplikasi Pemesanan & Asisten AI Terintegrasi
+# UMKM Nasi Kuning — Aplikasi Pemesanan & Asisten AI Terintegrasi
 
 > **Repositori Proyek Semester — Pengembangan Aplikasi Web (PAW)**  
 > **Project Closure Report (UCP CPMK53 — Pertemuan 16)**  
@@ -7,7 +7,7 @@
 
 ---
 
-## 👤 Identitas Proyek
+##  Identitas Proyek
 
 | Field | Isi |
 | :--- | :--- |
@@ -22,7 +22,7 @@
 
 ---
 
-## 🛠️ Tech Stack & Arsitektur
+##  Tech Stack & Arsitektur
 
 Aplikasi dibangun menggunakan arsitektur **Three-Tier Client-Server Web 2.0** dengan pola **MVC** (plus lapisan `services/`, `middlewares/`, dan `bot/`):
 
@@ -39,28 +39,28 @@ Aplikasi dibangun menggunakan arsitektur **Three-Tier Client-Server Web 2.0** de
 
 ---
 
-## ✨ Fitur Utama
+##  Fitur Utama
 
-### 🌐 Sisi Pelanggan
+###  Sisi Pelanggan
 - **Katalog Menu & Stok Real-Time** — Menampilkan daftar menu, deskripsi, harga (`formatRupiah`), foto, dan status ketersediaan porsi langsung dari MySQL; tombol pemesanan terkunci saat stok bernilai `0`.
 - **Keranjang Belanja & Form Reservasi** — Menambahkan menu sesuai batas stok, menentukan jadwal pengambilan (`datetime-local`), dan mengisi nama + nomor WhatsApp aktif.
 - **Unggah Bukti Transfer** — Validasi format gambar (`JPG`, `JPEG`, `PNG`, `WebP`) serta batas ukuran `2 MB` di sisi browser dan middleware `multer`.
 - **Asisten Menu AI (Web Chat)** — Widget chat mengambang bertenaga Google Gemini dengan riwayat `localStorage` (`umkm_chat_history`), guardrail topik, filter prompt injection, dan pemesanan langsung melalui *Function Calling* (`buat_pesanan`).
 
-### 🔐 Sisi Pemilik Usaha / Admin
+### Sisi Pemilik Usaha / Admin
 - **Portal Autentikasi Admin** — Registrasi, login, dan logout dengan *hashing* password (`bcryptjs`) serta sesi JWT tersimpan pada cookie `httpOnly` (`admin_token`, masa berlaku 8 jam).
 - **Antrean Reservasi & Verifikasi Pesanan** — Melihat rincian pesanan (dari Keranjang Web maupun Chatbot AI), pratinjau bukti transfer, tautan WhatsApp pelanggan, serta aksi ubah status (`Diproses`, `Selesai`, `Dibatalkan`). Pemotongan stok otomatis berjalan dalam transaksi database saat status berubah dari `Menunggu Verifikasi` ke `Diproses`.
 - **CRUD Katalog Menu & Stok Porsi** — Menambah, mengubah, dan menghapus menu beserta harga, stok, deskripsi, dan URL gambar.
 - **Ringkasan Statistik Dashboard** — Menampilkan jumlah antrean verifikasi (`pesananMasuk`), total pendapatan terverifikasi (`totalOmset` dari pesanan berstatus `Diproses` atau `Selesai`), dan jumlah varian menu aktif.
 
-### 🤖 Bot Telegram Admin & Pelanggan
+###  Bot Telegram Admin & Pelanggan
 - Perintah `/start` (panduan bot), `/stok` (daftar menu, harga, dan stok real-time dari MySQL), dan `/myid` (mengetahui Chat ID Telegram).
 - Pesan teks bebas diteruskan ke `GeminiService.generateChatReply` untuk rekomendasi menu dan tanya jawab berbasis data database.
 - Notifikasi pesanan masuk otomatis dikirim ke `TELEGRAM_ADMIN_CHAT_ID` dengan penanda sumber pesanan (`Keranjang Web` atau `Chatbot AI`).
 
 ---
 
-## 📋 1. DESIGN — PRD Baseline, Change Request & SDLC
+##  1. DESIGN — PRD Baseline, Change Request & SDLC
 
 ### 1.1 PRD Baseline (`v1.0` — 15 Oktober 2026)
 
@@ -143,7 +143,7 @@ Model SDLC yang digunakan adalah **Iterative / Incremental (Agile bertahap per m
 
 ---
 
-## ⚙️ 2. IMPLEMENT — Kontrak API, Database, AI & Telegram
+##  2. IMPLEMENT — Kontrak API, Database, AI & Telegram
 
 ### 2.1 Kontrak Endpoint API & Halaman
 
@@ -251,7 +251,7 @@ produk  (1) -> item_pesanan (0..*)  [dipesan dalam]
 
 ---
 
-## 📁 Struktur Direktori Proyek
+##  Struktur Direktori Proyek
 
 ```text
 PAW-Project-UMKM_NasiKuning/
@@ -303,7 +303,7 @@ PAW-Project-UMKM_NasiKuning/
 
 ---
 
-## 🚀 Panduan Instalasi & Menjalankan Lokal
+##  Panduan Instalasi & Menjalankan Lokal
 
 ### Prasyarat
 - **Node.js** (direkomendasikan v20/v22+) & `npm`
@@ -352,7 +352,7 @@ PAW-Project-UMKM_NasiKuning/
 
 ---
 
-## 📊 3. EVALUATE — Rekapitulasi Progres & Hasil Praktikum (P11–P15)
+##  3. EVALUATE — Rekapitulasi Progres & Hasil Praktikum (P11–P15)
 
 Status pengerjaan evaluasi praktikum di repositori saat `README.md` ini disusun:
 
@@ -373,7 +373,7 @@ Status pengerjaan evaluasi praktikum di repositori saat `README.md` ini disusun:
 
 ---
 
-## 📸 Dokumentasi Pengujian Awal (Riwayat Praktikum Week 7)
+##  Dokumentasi Pengujian Awal (Riwayat Praktikum Week 7)
 
 <img width="1919" height="1079" alt="Tampilan Aplikasi" src="https://github.com/user-attachments/assets/43129e32-7b05-4d01-91b9-e38f35c43009" />
 
